@@ -1,0 +1,20 @@
+{
+  "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+  "plugin.name": "pgoutput",
+  "database.hostname": "${DB_HOST}",
+  "database.port": "${DB_PORT}",
+  "database.user": "${DEBEZIUM_USER}",
+  "database.password": "${DEBEZIUM_PASSWORD}",
+  "database.dbname": "${POSTGRES_DB}",
+  "topic.prefix": "${DEBEZIUM_TOPIC_PREFIX}",
+  "table.include.list": "${DEBEZIUM_TABLE_INCLUDE_LIST}",
+  "slot.name": "${DEBEZIUM_SLOT_NAME}",
+  "publication.name": "${DEBEZIUM_PUBLICATION_NAME}",
+  "publication.autocreate.mode": "disabled",
+  "snapshot.mode": "initial",
+  "tombstones.on.delete": "false",
+  "include.schema.changes": "false",
+  "time.precision.mode": "connect",
+  "connection.attempts": "20",
+  "connection.backoff.ms": "5000"
+}

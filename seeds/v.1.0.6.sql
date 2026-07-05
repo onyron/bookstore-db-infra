@@ -1,0 +1,1 @@
+REFRESH MATERIALIZED VIEW book_sales_mv;

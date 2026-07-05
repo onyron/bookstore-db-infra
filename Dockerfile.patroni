@@ -1,0 +1,26 @@
+FROM postgres:16
+
+RUN sed -i 's/deb.debian.org/mirror.yandex.ru/g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || sed -i 's/deb.debian.org/mirror.yandex.ru/g' /etc/apt/sources.list
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3-pip \
+    postgresql-plpython3-16 \
+    postgresql-server-dev-16 \
+    build-essential \
+    git \
+    ca-certificates \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --break-system-packages "patroni[psycopg2-binary,etcd3]" faker
+
+RUN git clone https://gitlab.com/dalibo/postgresql_faker.git /tmp/postgresql_faker \
+    && cd /tmp/postgresql_faker \
+    && make install \
+    && rm -rf /tmp/postgresql_faker
+
+COPY patroni/post_init.sh /opt/patroni/post_init.sh
+
+RUN chmod +x /opt/patroni/post_init.sh
+
+USER postgres

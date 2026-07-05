@@ -1,0 +1,379 @@
+services:
+  etcd1:
+    image: quay.io/coreos/etcd:v3.5.14
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd1
+      - --data-dir=/etcd-data
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd1:2380
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd1:2379
+      - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=pbd-etcd-cluster
+    volumes:
+      - etcd1_data:/etcd-data
+
+  etcd2:
+    image: quay.io/coreos/etcd:v3.5.14
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd2
+      - --data-dir=/etcd-data
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd2:2380
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd2:2379
+      - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=pbd-etcd-cluster
+    volumes:
+      - etcd2_data:/etcd-data
+
+  etcd3:
+    image: quay.io/coreos/etcd:v3.5.14
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd3
+      - --data-dir=/etcd-data
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd3:2380
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd3:2379
+      - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=pbd-etcd-cluster
+    volumes:
+      - etcd3_data:/etcd-data
+
+  patroni1:
+    build:
+      context: .
+      dockerfile: Dockerfile.patroni
+    depends_on:
+      - etcd1
+      - etcd2
+      - etcd3
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_TEST_DB: ${POSTGRES_TEST_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      METRICS_POSTGRES_USER: ${METRICS_POSTGRES_USER}
+      METRICS_POSTGRES_PASSWORD: ${METRICS_POSTGRES_PASSWORD}
+      DEBEZIUM_USER: ${DEBEZIUM_USER}
+      DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD}
+      METABASE_DB: ${METABASE_DB}
+      METABASE_USER: ${METABASE_USER}
+      METABASE_PASSWORD: ${METABASE_PASSWORD}
+    volumes:
+      - ./patroni/patroni1.yml:/etc/patroni/patroni.yml
+      - ./patroni/patronictl.yml:/etc/patroni/patronictl.yml
+      - patroni1_data:/var/lib/postgresql/data
+      - ./metabase_backup.dump:/opt/patroni/metabase_backup.dump:ro
+    command: ["patroni", "/etc/patroni/patroni.yml"]
+    ports:
+      - "8008:8008"
+
+  patroni2:
+    build:
+      context: .
+      dockerfile: Dockerfile.patroni
+    depends_on:
+      - etcd1
+      - etcd2
+      - etcd3
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_TEST_DB: ${POSTGRES_TEST_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      METRICS_POSTGRES_USER: ${METRICS_POSTGRES_USER}
+      METRICS_POSTGRES_PASSWORD: ${METRICS_POSTGRES_PASSWORD}
+      DEBEZIUM_USER: ${DEBEZIUM_USER}
+      DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD}
+      METABASE_DB: ${METABASE_DB}
+      METABASE_USER: ${METABASE_USER}
+      METABASE_PASSWORD: ${METABASE_PASSWORD}
+    volumes:
+      - ./patroni/patroni2.yml:/etc/patroni/patroni.yml
+      - ./patroni/patronictl.yml:/etc/patroni/patronictl.yml
+      - patroni2_data:/var/lib/postgresql/data
+      - ./metabase_backup.dump:/opt/patroni/metabase_backup.dump:ro
+    command: ["patroni", "/etc/patroni/patroni.yml"]
+    ports:
+      - "8009:8008"
+
+  haproxy:
+    image: haproxy:lts
+    depends_on:
+      - patroni1
+      - patroni2
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "${POSTGRES_PORT}:5432"
+
+  liquibase:
+    build:
+      context: .
+      dockerfile: Dockerfile.liquibase
+    depends_on:
+      - haproxy
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_TEST_DB: ${POSTGRES_TEST_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      MIGRATION_VERSION: ${MIGRATION_VERSION}
+      APP_ENV: ${APP_ENV}
+      SEED_COUNT: ${SEED_COUNT}
+      FAKER_LOCALE: ${FAKER_LOCALE}
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT}
+    volumes:
+      - ./changelog.yml:/liquibase/changelog.yml
+      - ./migrations:/liquibase/migrations
+      - ./scripts:/liquibase/scripts
+      - ./seeds:/liquibase/seeds
+    entrypoint: ["/bin/bash", "/liquibase/scripts/migrate.sh"]
+
+  postgres_exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:latest
+    depends_on:
+      - haproxy
+    environment:
+      DATA_SOURCE_URI: "${DB_HOST}:${DB_PORT}/${POSTGRES_DB}?sslmode=disable"
+      DATA_SOURCE_USER: ${METRICS_POSTGRES_USER}
+      DATA_SOURCE_PASS: ${METRICS_POSTGRES_PASSWORD}
+    ports:
+      - "9187:9187"
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+    ports:
+      - "9000:9000"
+      - "${MINIO_CONSOLE_PORT}:9001"
+    volumes:
+      - minio_data:/data
+
+  minio_init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    restart: "no"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BACKUP_USER: ${MINIO_BACKUP_USER}
+      MINIO_BACKUP_PASSWORD: ${MINIO_BACKUP_PASSWORD}
+      BUCKET_BACKUP_NAME: ${BUCKET_BACKUP_NAME}
+    volumes:
+      - ./minio/init-minio.sh:/scripts/init-minio.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/init-minio.sh"]
+
+  backup:
+    build:
+      context: .
+      dockerfile: backup/Dockerfile
+    depends_on:
+      - haproxy
+      - minio_init
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_INTERVAL: ${BACKUP_INTERVAL}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT}
+      BUCKET_BACKUP_NAME: ${BUCKET_BACKUP_NAME}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BACKUP_USER: ${MINIO_BACKUP_USER}
+      MINIO_BACKUP_PASSWORD: ${MINIO_BACKUP_PASSWORD}
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT}
+    volumes:
+      - backup_metrics:/metrics
+
+  backup_exporter:
+    image: python:3.12-slim
+    depends_on:
+      - backup
+    restart: unless-stopped
+    volumes:
+      - backup_metrics:/metrics:ro
+      - ./backup/exporter.py:/app/exporter.py:ro
+    command: ["python", "/app/exporter.py"]
+    ports:
+      - "${BACKUP_EXPORTER_PORT}:8000"
+
+  prometheus:
+    image: prom/prometheus:latest
+    depends_on:
+      - postgres_exporter
+      - minio
+      - backup_exporter
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    ports:
+      - "${PROMETHEUS_PORT}:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    image: grafana/grafana:latest
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+    ports:
+      - "${GRAFANA_PORT}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+
+  pumba:
+    image: gaiaadm/pumba:latest
+    privileged: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    profiles:
+      - chaos
+
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: kafka
+    environment:
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID}
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: true
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka_data:/tmp/kraft-combined-logs
+  
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: kafka-ui
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports:
+      - "${KAFKA_UI_PORT}:8080"
+    depends_on:
+      - kafka
+  
+  kafka-connect:
+    image: quay.io/debezium/connect:3.0
+    container_name: kafka-connect
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: pbd-connect
+      CONFIG_STORAGE_TOPIC: pbd_connect_configs
+      OFFSET_STORAGE_TOPIC: pbd_connect_offsets
+      STATUS_STORAGE_TOPIC: pbd_connect_statuses
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+    ports:
+      - "${KAFKA_CONNECT_PORT}:8083"
+    depends_on:
+      - kafka
+      - haproxy
+    healthcheck:
+      test: ["CMD", "curl", "--silent", "--fail", "http://localhost:8083/connectors"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  connect-init:
+    image: alpine:3.20
+    container_name: connect-init
+    working_dir: /work
+    volumes:
+      - .:/work
+    environment:
+      CONNECT_URL: http://kafka-connect:8083
+      DB_HOST: haproxy
+      DB_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      DEBEZIUM_USER: ${DEBEZIUM_USER}
+      DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD}
+      DEBEZIUM_CONNECTOR_NAME: ${DEBEZIUM_CONNECTOR_NAME}
+      DEBEZIUM_SLOT_NAME: ${DEBEZIUM_SLOT_NAME}
+      DEBEZIUM_PUBLICATION_NAME: ${DEBEZIUM_PUBLICATION_NAME}
+      DEBEZIUM_TOPIC_PREFIX: ${DEBEZIUM_TOPIC_PREFIX}
+      DEBEZIUM_TABLE_INCLUDE_LIST: ${DEBEZIUM_TABLE_INCLUDE_LIST}
+    command: sh -c "apk add --no-cache curl gettext >/dev/null && connect/register.sh"
+    depends_on:
+      kafka-connect:
+        condition: service_healthy
+      liquibase:
+        condition: service_completed_successfully
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: clickhouse
+    ports:
+      - "${CLICKHOUSE_HTTP_PORT}:8123"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./clickhouse/users.d:/etc/clickhouse-server/users.d
+      - ./clickhouse/init:/docker-entrypoint-initdb.d
+    depends_on:
+      - kafka
+  
+  metabase:
+    image: metabase/metabase:v0.62.1
+    container_name: metabase
+    restart: unless-stopped
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_DBNAME: ${METABASE_DB}
+      MB_DB_PORT: 5432
+      MB_DB_USER: ${METABASE_USER}
+      MB_DB_PASS: ${METABASE_PASSWORD}
+      MB_DB_HOST: haproxy
+    ports:
+      - "${METABASE_PORT}:3000"
+    depends_on:
+      - haproxy
+      - clickhouse
+
+volumes:
+  etcd1_data:
+  etcd2_data:
+  etcd3_data:
+  patroni1_data:
+  patroni2_data:
+  prometheus_data:
+  grafana_data:
+  minio_data:
+  backup_metrics:
+  kafka_data:
+  clickhouse_data:

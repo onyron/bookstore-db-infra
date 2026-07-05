@@ -1,0 +1,47 @@
+migration:
+  env_var: MIGRATION_VERSION
+  before_version: "v.1.0.4"
+  after_version: "v.1.0.6"
+
+setup:
+  command: "$DOCKER_COMPOSE down -v && $DOCKER_COMPOSE up -d haproxy && $DOCKER_COMPOSE run --rm -T liquibase"
+
+benchmark:
+  before_queries: queries_before.sql
+  after_queries: queries_after.sql
+  repeats: 3
+  warmup_iterations: 5
+  iterations: 300
+  concurrency: 4
+
+report:
+  description:
+    - query: books_by_publication_year
+      what: Добавлен покрывающий индекс idx_books_year_price под выборку книг конкретного года с сортировкой по цене.
+      changes: CREATE INDEX idx_books_year_price ON books(publication_year, price DESC) INCLUDE(book_id, name, category_id)
+      expected: Index Only Scan или Index Scan по publication_year и price DESC с ранним выходом при LIMIT 100 вместо Seq Scan + Filter + Sort по books.
+
+    - query: latest_orders_by_status
+      what: Добавлен покрывающий индекс idx_orders_status_date под выборку последних заказов по статусу.
+      changes: CREATE INDEX idx_orders_status_date ON orders(status, order_date DESC) INCLUDE(order_id, order_number, client_id, shop_id)
+      expected: Index Only Scan или Index Scan по status и order_date DESC с ранним выходом при LIMIT 100 вместо Seq Scan + Filter + Sort по orders.
+
+    - query: top_books_by_revenue
+      what: Тяжёлая агрегация продаж вынесена в materialized view book_sales_mv.
+      changes: CREATE MATERIALIZED VIEW book_sales_mv AS SELECT book_id, SUM(book_qty), SUM(book_qty * price) FROM order_details GROUP BY book_id; CREATE INDEX idx_book_sales_mv_revenue ON book_sales_mv(total_revenue DESC) INCLUDE(book_id, total_qty)
+      expected: Чтение заранее посчитанных строк из book_sales_mv через индекс по total_revenue DESC вместо Seq Scan по order_details + HashAggregate/GroupAggregate + Sort.
+
+    - query: latest_price_by_book
+      what: Добавлен покрывающий индекс idx_price_histories_book_date, а запрос переписан с ROW_NUMBER на DISTINCT ON.
+      changes: CREATE INDEX idx_price_histories_book_date ON book_price_histories(book_id, date DESC, book_price_history_id DESC) INCLUDE(price); ROW_NUMBER заменён на DISTINCT ON(book_id).
+      expected: DISTINCT ON использует порядок индекса по book_id, date DESC, book_price_history_id DESC вместо Seq Scan + Sort + WindowAgg.
+
+    - query: low_stock_books
+      what: Добавлен частичный индекс idx_shop_stocks_low_qty для выборки низких остатков.
+      changes: CREATE INDEX idx_shop_stocks_low_qty ON shop_stocks(shop_id, book_qty, book_id) WHERE book_qty <= 20
+      expected: Partial Index Only Scan или Index Scan по строкам с book_qty <= 20 вместо Seq Scan + Filter + Sort по shop_stocks.
+
+    - query: recent_reviews_by_type
+      what: Добавлен покрывающий индекс idx_reviews_type_date под свежие отзывы определённого типа.
+      changes: CREATE INDEX idx_reviews_type_date ON reviews(type, date DESC) INCLUDE(review_id, client_id, book_id)
+      expected: Index Only Scan или Index Scan по type и date DESC с ранним выходом при LIMIT 100 вместо Seq Scan + Filter + Sort по reviews.

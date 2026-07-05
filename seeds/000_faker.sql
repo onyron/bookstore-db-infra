@@ -1,0 +1,4 @@
+CREATE SCHEMA IF NOT EXISTS faker;
+CREATE EXTENSION IF NOT EXISTS faker SCHEMA faker CASCADE;
+SELECT faker.faker(:'faker_locale');
+SELECT faker.seed(1234);

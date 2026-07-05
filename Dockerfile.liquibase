@@ -1,0 +1,5 @@
+FROM ghcr.io/realkarych/seqwall:v0.3.0 AS seqwall
+FROM liquibase/liquibase:5.0.2
+USER root
+RUN apt-get update && apt-get install -y postgresql-client && rm -rf /var/lib/apt/lists/*
+COPY --from=seqwall /usr/bin/seqwall /usr/local/bin/seqwall

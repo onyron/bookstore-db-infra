@@ -1,0 +1,25 @@
+databaseChangeLog:
+  - include:
+      file: migrations/001_create_books.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/002_create_book_characteristics.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/003_create_shops.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/004_create_clients.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/005_create_transactions.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/006_optimization_indexes.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/007_optimization_materialized_view.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/008_setup_orders_cdc.sql
+      relativeToChangelogFile: true

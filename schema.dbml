@@ -1,0 +1,167 @@
+Table books {
+  book_id integer [pk] 
+  name text
+  price numeric
+  description text
+  publisher_id integer
+  series_id integer
+  binding_id integer
+  page_count smallint
+  publication_year smallint
+  isbn text
+  category_id integer
+  width numeric
+  height numeric
+  depth numeric
+  weight numeric
+  photo_id integer
+}
+
+Table publishers {
+  publisher_id integer [pk]
+  name text
+}
+
+Table series {
+  series_id integer [pk]
+  name text
+}
+
+Table bindings {
+  binding_id integer [pk]
+  name text
+}
+
+Table categories {
+  category_id integer [pk]
+  name text
+}
+
+Table book_authors {
+  book_authors_id integer [pk]
+  book_id integer
+  author_id integer
+}
+
+Table book_tags {
+  book_tags_id integer [pk]
+  book_id integer
+  tag_id integer
+}
+
+Table tags {
+  tag_id integer [pk]
+  name text
+}
+
+Table photos {
+  photo_id integer [pk]
+  thumbnail_photo bytea
+  large_photo bytea
+}
+
+Table clients {
+  client_id integer [pk]
+  phone text
+  first_name text
+  last_name text
+  patronymic text
+  birth_date date
+}
+
+Table authors {
+  author_id integer [pk]
+  first_name text
+  last_name text
+  patronymic text
+  description text
+}
+
+Table reviews {
+  review_id integer [pk]
+  client_id integer
+  book_id integer
+  description text
+  date timestamp
+  type smallint
+}
+
+Table orders {
+  order_id integer [pk]
+  client_id integer
+  order_number text
+  order_date timestamp
+  due_date timestamp
+  shop_id integer
+  status smallint
+}
+
+Table order_details {
+  order_detail_id integer [pk]
+  order_id integer
+  book_id integer
+  book_qty integer
+  price numeric
+}
+
+Table shops {
+  shop_id integer [pk]
+  address text
+}
+
+Table book_price_histories {
+  book_price_history_id integer [pk]
+  book_id integer
+  price numeric
+  date date
+}
+
+Table employees {
+  employee_id integer [pk]
+  login text
+  password text
+  shop_id integer
+}
+
+Table baskets {
+  basket_id integer [pk]
+  client_id integer
+}
+
+Table books_in_basket {
+  books_in_basket_id integer [pk]
+  basket_id integer
+  book_id integer
+  book_qty integer
+}
+
+Table shop_stocks {
+  shop_stocks_id integer [pk]
+  shop_id integer
+  book_id integer
+  book_qty integer
+}
+
+
+Ref: shops.shop_id < shop_stocks.shop_id
+Ref: books.book_id < shop_stocks.book_id
+Ref: books.book_id < book_price_histories.book_id
+Ref: clients.client_id - baskets.client_id
+Ref: books_in_basket.basket_id > baskets.basket_id
+Ref: books_in_basket.book_id > books.book_id
+Ref: books.book_id < book_authors.book_id
+Ref: authors.author_id < book_authors.author_id
+Ref: books.book_id < book_tags.book_id
+Ref: tags.tag_id < book_tags.tag_id
+Ref: clients.client_id < orders.client_id
+Ref: shops.shop_id < orders.shop_id
+Ref: orders.order_id < order_details.order_id
+Ref: books.book_id < order_details.book_id
+Ref: clients.client_id < reviews.client_id
+Ref: books.book_id < reviews.book_id
+Ref: shops.shop_id < employees.shop_id
+Ref: books.photo_id - photos.photo_id
+Ref: books.publisher_id > publishers.publisher_id
+Ref: books.series_id > series.series_id
+Ref: books.binding_id > bindings.binding_id
+Ref: books.category_id > categories.category_id
